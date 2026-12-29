@@ -1,3 +1,13 @@
+<!--
+File: README.md
+Description: Overview, installation and usage of the Cloudflare D1 plugin for Tabularis.
+Author: Jose-Jorge HERNANDEZ
+Company: Parlee Conseiller, Inc.
+Date: 2026-06-15
+Last edit date: 2026-12-29
+Version: 1.0.1
+-->
+
 # Cloudflare D1 Plugin for Tabularis
 
 A [Tabularis](https://tabularis.app) plugin that lets you browse and manage your [Cloudflare D1](https://developers.cloudflare.com/d1/) databases directly from the app.
@@ -89,7 +99,7 @@ When creating a new connection in Tabularis, select **Cloudflare D1** and fill i
 ## Limitations
 
 - **No ALTER COLUMN** — SQLite does not support modifying existing columns. Recreate the table instead.
-- **No DROP FOREIGN KEY** — Foreign keys are defined at `CREATE TABLE` time and cannot be dropped individually.
+- **No ADD / DROP FOREIGN KEY** — Foreign keys are defined at `CREATE TABLE` time and cannot be added to an existing table or dropped individually.
 - **No schemas** — D1 uses a flat single-schema model.
 - **No stored procedures** — D1/SQLite does not support them.
 

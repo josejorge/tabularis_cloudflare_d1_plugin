@@ -1,3 +1,11 @@
+// File: metadata.rs
+// Description: Schema discovery handlers: tables, columns, indexes, foreign keys, views and ER-diagram batches.
+// Author: Jose-Jorge HERNANDEZ
+// Company: Parlee Conseiller, Inc.
+// Date: 2026-06-15
+// Last edit date: 2026-12-29
+// Version: 2.0.0
+
 use serde_json::{json, Value};
 
 use crate::client::D1Client;
@@ -151,7 +159,7 @@ pub fn get_indexes(params: &Value) -> Result<Value, PluginError> {
 
 // ---------------------------------------------------------------------------
 // get_foreign_keys
-// Tabularis ForeignKey: { name, column_name, ref_table, ref_column, on_delete?, on_update? }
+// Tabularis ForeignKey: { name, column_name, ref_table, ref_column, on_delete?, on_update?, seq_in_fk? }
 // ---------------------------------------------------------------------------
 
 pub fn get_foreign_keys(params: &Value) -> Result<Value, PluginError> {
@@ -170,32 +178,30 @@ pub fn get_foreign_keys(params: &Value) -> Result<Value, PluginError> {
     let fks: Vec<Value> = rs
         .results
         .iter()
-        .map(|row| {
-            let fk_id = row.get("id").and_then(|v| v.as_i64()).unwrap_or(0);
-            let seq = row.get("seq").and_then(|v| v.as_i64()).unwrap_or(0);
-            let name = format!("fk_{}_{}", table, fk_id * 100 + seq);
-            let col = row.get("from").and_then(|v| v.as_str()).unwrap_or("");
-            let ref_table = row.get("table").and_then(|v| v.as_str()).unwrap_or("");
-            let ref_col = row.get("to").and_then(|v| v.as_str()).unwrap_or("");
-            let on_delete = normalize_action(
-                row.get("on_delete").and_then(|v| v.as_str()).unwrap_or(""),
-            );
-            let on_update = normalize_action(
-                row.get("on_update").and_then(|v| v.as_str()).unwrap_or(""),
-            );
-
-            json!({
-                "name": name,
-                "column_name": col,
-                "ref_table": ref_table,
-                "ref_column": ref_col,
-                "on_delete": on_delete,
-                "on_update": on_update
-            })
-        })
+        .map(|row| foreign_key_row(table, row))
         .collect();
 
     Ok(json!(fks))
+}
+
+/// Converts one `PRAGMA foreign_key_list` row to a Tabularis ForeignKey.
+///
+/// SQLite returns one row per column: `id` numbers the constraint and `seq` is
+/// the 0-based column position in it. All columns of a composite key must share
+/// one `name` (the host groups by it), ordered by the 1-based `seq_in_fk`.
+fn foreign_key_row(table: &str, row: &serde_json::Map<String, Value>) -> Value {
+    let int = |key: &str| row.get(key).and_then(|v| v.as_i64()).unwrap_or(0);
+    let text = |key: &str| row.get(key).and_then(|v| v.as_str()).unwrap_or("");
+
+    json!({
+        "name": format!("fk_{}_{}", table, int("id")),
+        "column_name": text("from"),
+        "ref_table": text("table"),
+        "ref_column": text("to"),
+        "on_delete": normalize_action(text("on_delete")),
+        "on_update": normalize_action(text("on_update")),
+        "seq_in_fk": int("seq") + 1
+    })
 }
 
 fn normalize_action(action: &str) -> Option<String> {
@@ -344,19 +350,7 @@ pub fn get_schema_snapshot(params: &Value) -> Result<Value, PluginError> {
         let fks: Vec<Value> = fk_rs
             .results
             .iter()
-            .map(|row| {
-                let fk_id = row.get("id").and_then(|v| v.as_i64()).unwrap_or(0);
-                let seq = row.get("seq").and_then(|v| v.as_i64()).unwrap_or(0);
-                let fk_name = format!("fk_{}_{}", table, fk_id * 100 + seq);
-                json!({
-                    "name": fk_name,
-                    "column_name": row.get("from").and_then(|v| v.as_str()).unwrap_or(""),
-                    "ref_table": row.get("table").and_then(|v| v.as_str()).unwrap_or(""),
-                    "ref_column": row.get("to").and_then(|v| v.as_str()).unwrap_or(""),
-                    "on_delete": normalize_action(row.get("on_delete").and_then(|v| v.as_str()).unwrap_or("")),
-                    "on_update": normalize_action(row.get("on_update").and_then(|v| v.as_str()).unwrap_or(""))
-                })
-            })
+            .map(|row| foreign_key_row(table, row))
             .collect();
 
         snapshots.push(json!({
@@ -454,18 +448,7 @@ pub fn get_all_foreign_keys_batch(params: &Value) -> Result<Value, PluginError> 
         let fks: Vec<Value> = rs
             .results
             .iter()
-            .map(|row| {
-                let fk_id = row.get("id").and_then(|v| v.as_i64()).unwrap_or(0);
-                let seq = row.get("seq").and_then(|v| v.as_i64()).unwrap_or(0);
-                json!({
-                    "name": format!("fk_{}_{}", table, fk_id * 100 + seq),
-                    "column_name": row.get("from").and_then(|v| v.as_str()).unwrap_or(""),
-                    "ref_table": row.get("table").and_then(|v| v.as_str()).unwrap_or(""),
-                    "ref_column": row.get("to").and_then(|v| v.as_str()).unwrap_or(""),
-                    "on_delete": normalize_action(row.get("on_delete").and_then(|v| v.as_str()).unwrap_or("")),
-                    "on_update": normalize_action(row.get("on_update").and_then(|v| v.as_str()).unwrap_or(""))
-                })
-            })
+            .map(|row| foreign_key_row(table, row))
             .collect();
         out.insert(table.clone(), Value::Array(fks));
     }
@@ -489,3 +472,31 @@ pub fn get_routine_definition(_params: &Value) -> Result<Value, PluginError> {
     Ok(Value::String(String::new()))
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runs `foreign_key_row` on a JSON object shaped like a PRAGMA row.
+    fn fk(row: Value) -> Value {
+        foreign_key_row("orders", row.as_object().unwrap())
+    }
+
+    #[test]
+    fn composite_foreign_key_columns_share_one_name() {
+        let a = fk(json!({ "id": 0, "seq": 0, "table": "p", "from": "x", "to": "a",
+                           "on_update": "NO ACTION", "on_delete": "CASCADE" }));
+        let b = fk(json!({ "id": 0, "seq": 1, "table": "p", "from": "y", "to": "b",
+                           "on_update": "NO ACTION", "on_delete": "CASCADE" }));
+        assert_eq!(a["name"], b["name"]);
+        assert_eq!((&a["seq_in_fk"], &b["seq_in_fk"]), (&json!(1), &json!(2)));
+        assert_eq!(a["on_delete"], "CASCADE");
+        assert_eq!(a["on_update"], Value::Null);
+    }
+
+    #[test]
+    fn separate_foreign_keys_have_different_names() {
+        let a = fk(json!({ "id": 0, "seq": 0, "table": "p", "from": "x", "to": "a" }));
+        let b = fk(json!({ "id": 1, "seq": 0, "table": "q", "from": "y", "to": "b" }));
+        assert_ne!(a["name"], b["name"]);
+    }
+}

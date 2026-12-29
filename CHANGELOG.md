@@ -4,11 +4,18 @@ Description: Release history of the Cloudflare D1 plugin for Tabularis.
 Author: Jose-Jorge HERNANDEZ
 Company: Parlee Conseiller, Inc.
 Date: 2026-10-09
-Last edit date: 2026-10-10
-Version: 2.1.0
+Last edit date: 2026-12-29
+Version: 2.2.0
 -->
 
 # Changelog
+
+## 1.0.2 — 2026-12-29
+
+- **Fixed: editing and deleting rows in the data grid.** Tabularis identifies the row with `pk_map` (since v0.13.4), but the plugin still read `pk_col` / `pk_val`, so every edit or delete failed with "pk_col is required". Composite keys and NULL key values now work, an empty key is refused, and the old format is still accepted.
+- Fixed: the columns of a composite foreign key now share one name and carry `seq_in_fk`, so Tabularis shows them as one key instead of several.
+- `create_foreign_keys` is now `false`: SQLite/D1 cannot add a foreign key to an existing table, so the action always failed.
+- Reviewed against Tabularis v0.38.0. Covered by unit tests; not exercised against a live D1 database.
 
 ## 1.0.1 — 2026-10-10
 
